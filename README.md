@@ -15,7 +15,7 @@ An end-to-end customer analytics project on the public Olist Brazilian e-commerc
 - **The business problem is activation, not retention.** 96.9% of customers buy once. Only **1.25%** of new customers place a second order within 90 days.
 - **The original churn model (ROC-AUC 0.82) was mostly measuring *when* customers bought, not *whether* they would return.** The churn label was equivalent to "last order before 19 Jul 2018". A placebo test showed the same features predict arbitrary purchase-date windows with AUC 0.68–0.80.
 - **I rebuilt the problem with a snapshot design** (features before date T, label = new order in the 90 days after T) and validated it **out-of-time across 3 periods**.
-- **Result: a real but modest signal.** A 4-feature RFM logistic regression ranks customers with a stable **6.1–6.7× lift in the top 1%**. It beats a recency-only baseline in every period, and **XGBoost never beats it**, so the simpler model is recommended.
+- **Result: a real but modest signal.** A 4-feature RFM logistic regression ranks customers with a stable **6.1–6.7× lift in the top 1%**. It beats a recency-only baseline in every period, and **XGBoost never beats it significantly**, so the simpler model is recommended.
 - **Experiment plan (in R):** detecting a +20% uplift from a second-purchase voucher needs **~68K new customers (~11 months)**, and a 15% voucher only breaks even if it **doubles** repeat purchases at a 30% margin. Recommendation: test smaller or pay-on-return incentives, and only commit to effects large enough to detect.
 
 ---
@@ -24,14 +24,14 @@ An end-to-end customer analytics project on the public Olist Brazilian e-commerc
 
 A Streamlit dashboard presents the findings and turns the model into a campaign tool. **Try it live: [churn-prediction-demo-2026.streamlit.app](https://churn-prediction-demo-2026.streamlit.app/)** (it may take a minute to wake up). It scores through the API when one is running, and otherwise loads the same model in the app through `src/serving/repeat.py`, the module the API also uses, so both give identical results.
 
-**Overview** — the story, the proof on held-out customers, recommendations, and the evidence behind them:
+**Findings**: what the model found, how it did on customers it had never seen, and what to do about it. One square is one customer.
 
-![Dashboard overview](docs/images/dashboard_overview.png)
+![Findings page: 28 of the 778 top-ranked customers ordered again, against about 4 picked at random](docs/images/dashboard_overview.png)
 
-| Score a customer | Score a customer list |
+| Check a customer | Rank a list |
 |---|---|
-| Example customers, a plain-language result, and a what-if curve | Real held-out customers (June 2018) or your own CSV → priority list, checked against what actually happened |
-| ![Score a customer](docs/images/dashboard_score.png) | ![Score a customer list](docs/images/dashboard_list.png) |
+| The estimate as a number out of 1,000 customers, their group, and what happens if they stay quiet | Real held-out customers (June 2018) or your own CSV, ranked, filtered by group and ready to download |
+| ![Check a customer](docs/images/dashboard_score.png) | ![Rank a list](docs/images/dashboard_list.png) |
 
 ---
 
@@ -102,7 +102,7 @@ src/
   api/                           FastAPI service (v2 repeat scoring + legacy v1 churn)
   monitoring/drift.py            Prediction logging & drift checks
   serving/repeat.py              v2 scoring shared by the API and the dashboard
-streamlit_app.py                 Dashboard: overview, score a customer, score a customer list
+streamlit_app.py                 Dashboard: findings, check a customer, rank a list
 tests/                           195 unit tests (leakage checks, metrics, API v1 & v2, API–dashboard parity)
 train_pipeline.py                v1 training CLI
 train_snapshot_pipeline.py       v2 training CLI (--backtest for the 3-period backtest)

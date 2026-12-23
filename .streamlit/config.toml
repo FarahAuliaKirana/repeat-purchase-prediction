@@ -1,12 +1,26 @@
-# Tema dashboard: dasar netral terang, satu aksen (teal) untuk angka & aksi utama.
-# Pengguna tetap bisa beralih ke dark mode lewat menu Settings di Streamlit.
+# Tema dashboard: biru dan judul Poppins sama dengan portofolio, sisanya netral.
+# Terang/gelap mengikuti perangkat pengunjung dan bisa diganti di menu Settings.
 [theme]
-base = "light"
-primaryColor = "#0F766E"
-backgroundColor = "#FAFAF7"
-secondaryBackgroundColor = "#EEF0EA"
-textColor = "#1F2933"
-font = "sans serif"
+font = "sans-serif"
+headingFont = "Poppins:https://fonts.googleapis.com/css2?family=Poppins:wght@600&display=swap"
+headingFontSizes = ["2.5rem", "1.5rem"]
+headingFontWeights = [600, 600]
+baseRadius = "4px"
+
+[theme.light]
+primaryColor = "#0958A7"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F1F4F7"
+textColor = "#1B2229"
+
+[theme.dark]
+primaryColor = "#74B3EE"
+backgroundColor = "#151A20"
+secondaryBackgroundColor = "#222A32"
+textColor = "#E8ECF0"
 
 [browser]
 gatherUsageStats = false
+
+[client]
+toolbarMode = "viewer"
