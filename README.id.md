@@ -49,6 +49,18 @@ Sumber: `outputs/backtest_snapshot.csv` (`python train_snapshot_pipeline.py --ba
 - Jun 2018 ternyata periode terbaik XGBoost — hanya melihat satu test snapshot akan melebih-lebihkan keunggulannya
 - **RFM Logistic Regression direkomendasikan** sebagai model produksi: setara atau lebih baik dari XGBoost di semua periode, lebih stabil, dan interpretable
 
+#### Apakah peluangnya bisa dipercaya? (kalibrasi)
+
+Sumber: `outputs/backtest_snapshot_calibration.csv`. Tingkat repeat turun tiap kuartal (0,91% di Sep 2017 menjadi 0,57% di Jun 2018), jadi model yang belajar dari masa lalu memperkirakan terlalu banyak. Intercept digeser ke tingkat repeat kuartal berlabel terakhir; urutan customer dan semua angka lift tidak berubah.
+
+| Periode test | Aktual | Perkiraan ÷ aktual (sebelum) | **Sesudah** | z | Kalibrasi | Drift input (PSI maks) |
+|---|---|---|---|---|---|---|
+| Des 2017 | 0,81% | 1,09 | 1,12 | −2,1 | ok | warning (0,23) |
+| Mar 2018 | 0,70% | 1,14 | 1,10 | −1,9 | ok | warning (0,18) |
+| Jun 2018 | 0,57% | 1,26 | **1,17** | −3,3 | **alert** | warning (0,12) |
+
+Di top 1% Juni 2018, model memperkirakan 28 repeater dan kenyataannya 28. PSI justru paling rendah di Juni, saat peluangnya paling meleset, sehingga drift input saja tidak cukup dan API memantau keduanya.
+
 ### Desain A/B Test Voucher Second Purchase (R) · [`r/ab_test_design.md`](r/ab_test_design.md)
 
 Survival analysis dan power analysis di R untuk menyiapkan eksperimen voucher **sebelum** dijalankan. Render ulang dengan `Rscript r/render.R` (package: `survival`, `pwr`, `knitr`, `markdown`).
@@ -152,8 +164,8 @@ olist-churn-prediction/
 ### 1. Clone & Install
 
 ```bash
-git clone https://github.com/FarahAuliaKirana/Churn-Prediction.git
-cd Churn-Prediction
+git clone https://github.com/FarahAuliaKirana/repeat-purchase-prediction.git
+cd repeat-purchase-prediction
 pip install -r requirements.txt
 ```
 
@@ -183,7 +195,7 @@ python train_snapshot_pipeline.py --raw-path data/raw --output-dir outputs
 
 Output: `outputs/model_snapshot_rfm_logreg.pkl`, `outputs/model_snapshot_xgboost.pkl`, `outputs/metrics_snapshot.json`.
 
-Tambahkan `--backtest` untuk menjalankan backtest 3 periode (sekitar 5–10 menit), yang menghasilkan `outputs/backtest_snapshot.csv` dan `outputs/backtest_snapshot_significance.csv`.
+Tambahkan `--backtest` untuk menjalankan backtest 3 periode (sekitar 5–10 menit), yang menghasilkan `outputs/backtest_snapshot.csv`, `outputs/backtest_snapshot_significance.csv`, dan `outputs/backtest_snapshot_calibration.csv`.
 
 ### 4. Jalankan API
 
@@ -285,6 +297,8 @@ docker run -p 8000:8000 -v $(pwd)/outputs:/app/outputs olist-churn-api
 | POST | `/v2/repeat/score/batch` | **v2:** batch scoring hingga 1000 customer + jumlah per segmen |
 | POST | `/predict` | v1 (legacy, deprecated): prediksi churn 1 customer |
 | POST | `/predict/batch` | v1 (legacy, deprecated): prediksi churn hingga 1000 customer |
+| GET | `/v2/monitoring/report` | v2: drift input (PSI) dan kalibrasi peluang |
+| POST | `/v2/monitoring/outcomes` | v2: laporkan siapa yang benar-benar order lagi (skor berumur ≥ 90 hari) |
 | GET | `/monitoring/drift` | v1: mean fitur di rolling window vs baseline training |
 | GET | `/monitoring/recent` | v1: N prediksi terakhir |
 
@@ -427,7 +441,8 @@ Skenario ukuran dampak (gross, 1 order tambahan per customer yang kembali, rata-
 - **v1 — Label = tanggal order terakhir (kritis):** uji placebo di NB04 membuktikan fitur yang berubah seiring waktu (ongkir, metode bayar, kategori) menjadi proksi tanggal order. Sudah diatasi dengan desain snapshot di v2
 - **v2 — Sinyal lemah & sampel positif kecil:** hanya 312–618 repeater per bagian, sehingga CI bootstrap masih lebar. Backtest dibatasi 3 periode karena panjang data (order praktis berhenti akhir Agustus 2018)
 - **v2 — Bukan model uplift:** model memprediksi siapa yang kembali secara alami, bukan siapa yang terpengaruh kampanye. Alokasi voucher sebaiknya didasarkan pada A/B test + uplift modeling
-- **Monitoring v2 belum ada:** logging prediksi dan deteksi drift baru mencakup endpoint v1
+- **Peluang cenderung ketinggian selama tingkat repeat turun:** pakai skor untuk mengurutkan, dan kalibrasi ulang tiap kuartal
+- **Monitoring v2 baru diuji di data historis:** proyek ini tidak punya trafik nyata, jadi alert Juni 2018 berasal dari backtest
 
 ---
 

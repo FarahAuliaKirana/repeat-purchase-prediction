@@ -20,6 +20,7 @@ Output:
     outputs/metrics_snapshot.json
     outputs/backtest_snapshot.csv               (dengan --backtest)
     outputs/backtest_snapshot_significance.csv  (dengan --backtest)
+    outputs/backtest_snapshot_calibration.csv   (dengan --backtest)
 """
 from __future__ import annotations
 
@@ -97,11 +98,13 @@ def main() -> None:
 
     if args.backtest:
         snapshots = build_snapshot_cache(master, QUARTERLY_CUTOFFS, reviews=reviews)
-        fold_metrics, significance = run_backtest(snapshots, make_folds(), n_boot=args.n_boot)
+        fold_metrics, significance, calibration = run_backtest(snapshots, make_folds(), n_boot=args.n_boot)
         fold_metrics.to_csv(out / "backtest_snapshot.csv", index=False)
         significance.to_csv(out / "backtest_snapshot_significance.csv", index=False)
+        calibration.to_csv(out / "backtest_snapshot_calibration.csv", index=False)
+        logger.info("Kalibrasi per periode:\n%s", calibration.to_string())
         logger.info("Ringkasan backtest:\n%s", summarize_backtest(fold_metrics).to_string())
-        logger.info("Disimpan: backtest_snapshot.csv, backtest_snapshot_significance.csv")
+        logger.info("Disimpan: backtest_snapshot{,_significance,_calibration}.csv")
 
 
 if __name__ == "__main__":

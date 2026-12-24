@@ -85,22 +85,28 @@ def results():
 
 class TestRunBacktest:
     def test_one_row_per_fold_and_model(self, results):
-        fold_metrics, _ = results
+        fold_metrics, _, _ = results
         assert len(fold_metrics) == 2 * 4
         assert set(fold_metrics["model"]) == {"random", "recency_rule", "rfm_logreg", "xgboost"}
 
     def test_pr_auc_lift_is_pr_auc_over_base_rate(self, results):
-        fm, _ = results
+        fm, _, _ = results
         expected = (fm["pr_auc"] / fm["base_rate"]).round(2)
         np.testing.assert_allclose(fm["pr_auc_lift"], expected, atol=0.01)
 
+    def test_calibration_row_per_fold(self, results):
+        _, _, cal = results
+        assert list(cal["test_snapshot"]) == ["2017-12-01", "2018-03-01"]
+        assert (cal["predicted_rate"] > 0).all()
+        assert set(cal["calibration_status"]) <= {"ok", "alert", "insufficient_data"}
+
     def test_significance_rows(self, results):
-        _, sig = results
+        _, sig, _ = results
         assert len(sig) == 2 * 2
         assert {"diff", "ci_low", "ci_high", "significant"} <= set(sig.columns)
 
     def test_summary_has_mean_min_max(self, results):
-        fm, _ = results
+        fm, _, _ = results
         summary = summarize_backtest(fm)
         assert list(summary.index) == ["random", "recency_rule", "rfm_logreg", "xgboost"]
         assert ("roc_auc", "mean") in summary.columns

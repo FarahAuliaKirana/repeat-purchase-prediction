@@ -1,6 +1,6 @@
 # Repeat-Purchase Prediction & Experiment Design — Olist E-Commerce
 
-[![CI](https://github.com/FarahAuliaKirana/Churn-Prediction/actions/workflows/ci.yml/badge.svg)](https://github.com/FarahAuliaKirana/Churn-Prediction/actions/workflows/ci.yml)
+[![CI](https://github.com/FarahAuliaKirana/repeat-purchase-prediction/actions/workflows/ci.yml/badge.svg)](https://github.com/FarahAuliaKirana/repeat-purchase-prediction/actions/workflows/ci.yml)
 **[Live demo](https://churn-prediction-demo-2026.streamlit.app/)**
 · Python · R · scikit-learn · XGBoost · SHAP · FastAPI · Streamlit · Docker · GitHub Actions
 
@@ -16,6 +16,7 @@ An end-to-end customer analytics project on the public Olist Brazilian e-commerc
 - **The original churn model (ROC-AUC 0.82) was mostly measuring *when* customers bought, not *whether* they would return.** The churn label was equivalent to "last order before 19 Jul 2018". A placebo test showed the same features predict arbitrary purchase-date windows with AUC 0.68–0.80.
 - **I rebuilt the problem with a snapshot design** (features before date T, label = new order in the 90 days after T) and validated it **out-of-time across 3 periods**.
 - **Result: a real but modest signal.** A 4-feature RFM logistic regression ranks customers with a stable **6.1–6.7× lift in the top 1%**. It beats a recency-only baseline in every period, and **XGBoost never beats it significantly**, so the simpler model is recommended.
+- **The probabilities are checked, not assumed.** In the top 1%, the model expected 28 repeat buyers and 28 returned. Over all customers it still ran **17% too high** (26% before calibration) because the repeat rate kept falling, and the monitoring I added raises an alert for exactly that.
 - **Experiment plan (in R):** detecting a +20% uplift from a second-purchase voucher needs **~68K new customers (~11 months)**, and a 15% voucher only breaks even if it **doubles** repeat purchases at a 30% margin. Recommendation: test smaller or pay-on-return incentives, and only commit to effects large enough to detect.
 
 ---
@@ -46,7 +47,8 @@ A Streamlit dashboard presents the findings and turns the model into a campaign 
 | 5. Redesign | Snapshot-based repeat-purchase target, out-of-time test, recency & RFM baselines, bootstrap significance | NB06 |
 | 6. Backtest | 3 out-of-time periods; RFM logistic regression is the most stable model | NB06, `src/models/backtest.py` |
 | 7. Experiment design | Survival, power, and break-even analysis for a second-purchase voucher | `r/ab_test_design.md` |
-| 8. Deployment | FastAPI `/v2/repeat/score` serves the RFM logistic regression with targeting segments; Streamlit dashboard; Docker | `src/api/`, `streamlit_app.py` |
+| 8. Calibration & monitoring | Probabilities adjusted to the latest labelled quarter; input drift (PSI) and calibration alerts | `src/models/calibration.py`, `src/monitoring/repeat.py` |
+| 9. Deployment | FastAPI `/v2/repeat/score` serves the RFM logistic regression with targeting segments; Streamlit dashboard; Docker | `src/api/`, `streamlit_app.py` |
 
 ---
 
@@ -66,6 +68,19 @@ Each fold re-runs hyperparameter selection, refit, and evaluation using only dat
 - XGBoost beats the recency-only baseline in **3/3** periods (paired bootstrap, 95% CI above 0), so there is signal beyond purchase timing.
 - XGBoost **never** significantly beats RFM logistic regression, which is higher in 2/3 periods and more stable.
 - Strongest signals: a previous repeat purchase (3.4× base rate), recent purchase, and a good review on the first order. Shipping cost has little effect, contrary to the original hypothesis.
+
+### Can the probabilities be trusted?
+
+Ranking metrics say nothing about whether "6%" means 6 in 100, so I checked expected against actual repeat buyers in each out-of-time period. The repeat rate fell every quarter (0.91% in Sep 2017 to 0.57% in Jun 2018), so a model trained on the past expects too many. I shift the intercept to match the latest labelled quarter, which moves every score equally and leaves the ranking and all lift figures unchanged.
+
+| Test snapshot | Actual rate | Expected ÷ actual, before | **Expected ÷ actual, after** | z | Calibration check | Input drift (max PSI) |
+|---|---|---|---|---|---|---|
+| Dec 2017 | 0.81% | 1.09 | 1.12 | −2.1 | ok | warning (0.23) |
+| Mar 2018 | 0.70% | 1.14 | 1.10 | −1.9 | ok | warning (0.18) |
+| Jun 2018 | 0.57% | 1.26 | **1.17** | −3.3 | **alert** | warning (0.12) |
+
+- The adjustment helps in 2 of 3 periods and is slightly worse in the first. It reacts to a falling rate but cannot predict the next fall. Platt scaling and isotonic regression did not do clearly better.
+- Input drift alone would have missed the problem: PSI was *lowest* in June, when the probabilities were furthest off. That is why the API monitors both.
 
 ### Experiment design (R) — [`r/ab_test_design.md`](r/ab_test_design.md)
 
@@ -99,11 +114,13 @@ src/
   models/train.py, evaluate.py   v1 training, threshold, lift
   models/snapshot_model.py       v2 models, ranking metrics, bootstrap
   models/backtest.py             v2 expanding-window backtest
+  models/calibration.py          v2 probability calibration & checks
   api/                           FastAPI service (v2 repeat scoring + legacy v1 churn)
-  monitoring/drift.py            Prediction logging & drift checks
+  monitoring/repeat.py           v2 monitoring: input drift (PSI) & calibration on real outcomes
+  monitoring/drift.py            v1 prediction logging & drift checks
   serving/repeat.py              v2 scoring shared by the API and the dashboard
 streamlit_app.py                 Dashboard: findings, check a customer, rank a list
-tests/                           195 unit tests (leakage checks, metrics, API v1 & v2, API–dashboard parity)
+tests/                           222 unit tests (leakage checks, metrics, API v1 & v2, API–dashboard parity)
 train_pipeline.py                v1 training CLI
 train_snapshot_pipeline.py       v2 training CLI (--backtest for the 3-period backtest)
 ```
@@ -113,8 +130,8 @@ train_snapshot_pipeline.py       v2 training CLI (--backtest for the 3-period ba
 ## How to run
 
 ```bash
-git clone https://github.com/FarahAuliaKirana/Churn-Prediction.git
-cd Churn-Prediction
+git clone https://github.com/FarahAuliaKirana/repeat-purchase-prediction.git
+cd repeat-purchase-prediction
 pip install -r requirements.txt
 ```
 
@@ -126,7 +143,7 @@ python train_pipeline.py                      # v1 churn model (legacy endpoints
 Rscript r/render.R                            # experiment design report (needs pwr, knitr, markdown)
 uvicorn src.api.main:app --reload             # API docs at http://localhost:8000/docs
 streamlit run streamlit_app.py                # dashboard (uses the API if running)
-pytest tests/                                 # 195 tests
+pytest tests/                                 # 222 tests
 ```
 
 ### API (v2)
@@ -142,13 +159,15 @@ curl -X POST http://localhost:8000/v2/repeat/score \
 ```json
 {
   "customer_id": "cust_001",
-  "repeat_probability": 0.027883,
+  "repeat_probability": 0.025991,
   "segment": "top1pct",
   "segment_lift": 6.37,
   "segment_precision": 0.036,
-  "model_version": "2.0.0-rfm-logreg"
+  "model_version": "2.1.0-rfm-logreg"
 }
 ```
+
+Every score is logged for monitoring (add `?track=false` for what-if scores). After 90 days, `POST /v2/monitoring/outcomes` reports who really ordered again, and `GET /v2/monitoring/report` returns the input drift and whether expected and actual repeat buyers still agree.
 
 `POST /v2/repeat/score/batch` scores up to 1,000 customers and returns segment counts. The legacy v1 churn endpoints (`/predict`, `/predict/batch`) are kept for compatibility and marked deprecated. With Docker: `docker build -t olist-repeat-api . && docker run -p 8000:8000 olist-repeat-api` (run both training pipelines first).
 
@@ -158,7 +177,8 @@ curl -X POST http://localhost:8000/v2/repeat/score \
 
 - **Weak signal, small positive class:** 312–618 repeaters per split, so bootstrap intervals are wide.
 - **Prediction ≠ causation:** the model finds customers likely to return on their own. Deciding who should receive a voucher needs the A/B test, then uplift modeling.
-- **No drift monitoring for v2 yet:** prediction logging and drift checks currently cover the legacy v1 endpoints only.
+- **Probabilities run high while the repeat rate falls:** use the score to rank, and recalibrate every quarter.
+- **Monitoring is tested on historical data only:** the project has no live traffic, so the June 2018 alert comes from the backtest.
 - **Short history:** the backtest is limited to 3 periods because order data effectively stops at the end of August 2018.
 
 ---

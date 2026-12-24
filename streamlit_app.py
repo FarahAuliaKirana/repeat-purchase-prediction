@@ -41,7 +41,7 @@ from src.serving.repeat import RepeatScorer
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000").rstrip("/")
 ROOT = Path(__file__).parent
-REPO_URL = "https://github.com/FarahAuliaKirana/Churn-Prediction"
+REPO_URL = "https://github.com/FarahAuliaKirana/repeat-purchase-prediction"
 
 SEGMENT_ORDER = ["top1pct", "top5pct", "top10pct", "rest"]
 # Segmen API bersifat eksklusif: top5pct = peringkat 1–5% (tidak termasuk top 1%), dst.
@@ -186,10 +186,22 @@ def load_csv(path: str) -> pd.DataFrame | None:
     return pd.read_csv(fp) if fp.exists() else None
 
 
+METRICS_FILE = ROOT / "outputs" / "metrics_snapshot.json"
+MODEL_FILE = ROOT / "outputs" / "model_snapshot_rfm_logreg.pkl"
+
+
+def file_version(fp: Path) -> float:
+    """Waktu ubah file sebagai kunci cache, supaya model baru langsung terpakai tanpa restart."""
+    return fp.stat().st_mtime if fp.exists() else 0.0
+
+
 @st.cache_data
+def read_metrics(version: float) -> dict | None:
+    return json.loads(METRICS_FILE.read_text()) if version else None
+
+
 def load_snapshot_metrics() -> dict | None:
-    fp = ROOT / "outputs" / "metrics_snapshot.json"
-    return json.loads(fp.read_text()) if fp.exists() else None
+    return read_metrics(file_version(METRICS_FILE))
 
 
 def load_ab_summary() -> dict | None:
@@ -216,12 +228,13 @@ def get_health() -> dict | None:
 
 
 @st.cache_resource(show_spinner=False)
+def read_scorer(model_version: float, metrics_version: float) -> RepeatScorer | None:
+    return RepeatScorer.from_files(MODEL_FILE, METRICS_FILE) if model_version else None
+
+
 def get_local_scorer() -> RepeatScorer | None:
     """Model v2 yang dimuat di dalam dashboard, dipakai saat API tidak tersedia."""
-    fp = ROOT / "outputs" / "model_snapshot_rfm_logreg.pkl"
-    if not fp.exists():
-        return None
-    return RepeatScorer.from_files(fp, ROOT / "outputs" / "metrics_snapshot.json")
+    return read_scorer(file_version(MODEL_FILE), file_version(METRICS_FILE))
 
 
 def scoring_mode() -> str | None:
@@ -233,14 +246,14 @@ def scoring_mode() -> str | None:
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def score_batch(customers: tuple[tuple, ...], mode: str) -> list[dict]:
+def score_batch(customers: tuple[tuple, ...], mode: str, version: float) -> list[dict]:
     """Skor lewat /v2/repeat/score/batch per 1000 baris, atau langsung di dashboard (mode 'local')."""
     rows = [dict(zip(REQUIRED, c)) for c in customers]
     if mode == "local":
         return get_local_scorer().score(rows)
     out = []
     for i in range(0, len(rows), 1000):
-        r = requests.post(f"{API_URL}/v2/repeat/score/batch",
+        r = requests.post(f"{API_URL}/v2/repeat/score/batch", params={"track": "false"},
                           json={"customers": rows[i:i + 1000]}, timeout=60)
         r.raise_for_status()
         out.extend(r.json()["predictions"])
@@ -256,7 +269,7 @@ def score_or_stop(customers: tuple[tuple, ...]) -> list[dict]:
                  "`uvicorn src.api.main:app`.")
         st.stop()
     try:
-        return score_batch(customers, mode)
+        return score_batch(customers, mode, file_version(MODEL_FILE))
     except requests.HTTPError as e:
         if e.response.status_code == 429:
             st.error("Too many requests in the last minute. Wait a minute, then reload the page.")
@@ -571,11 +584,20 @@ def score_page() -> None:
                    f"{scored['segment_lift']:.1f} times the average.")
     html(f'<p class="body">{verdict} The score estimates who is likely to return without any offer, so '
          "finding out whether a voucher would change that still takes an A/B test.</p>")
-    rows = [[SEGMENT_TEXT[s], f"{pct(segments[s]['min_score'])} or more", pct(segments[s]["precision"], 1)]
-            for s in SEGMENT_ORDER[:-1] if s in segments]
-    rows.append([SEGMENT_TEXT["rest"], "Lower", pct(rest_rate(test), 1)])
-    html(plain_table(["Group", "Estimated chance", "Ordered again in the test"], rows,
+    calibration = metrics["calibration"]
+    groups = {c["segment"]: c for c in calibration["by_segment"]}
+    rows = [[SEGMENT_TEXT[s], f"{pct(segments[s]['min_score'])} or more" if s in segments else "Lower",
+             pct(groups[s]["predicted_rate"], 1), pct(groups[s]["observed_rate"], 1)]
+            for s in SEGMENT_ORDER if s in groups]
+    html(plain_table(["Group", "Estimated chance", "Average estimate", "Ordered again"], rows,
                      here=SEGMENT_ORDER.index(seg)))
+    total, top = calibration["after"], groups["top1pct"]
+    html('<p class="body">The last two columns show how far you can trust the percentage, a check known as '
+         f"calibration. For the top 1%, the model expected {top['expected_repeats']:.0f} customers to order "
+         f"again and {top['observed_repeats']} did. Across all {total['n']:,} customers it expected "
+         f"{total['expected_repeats']:.0f} and {total['observed_repeats']} did, because repeat buying kept "
+         "falling after the model was trained. The ranking still holds, so use it to decide whom to contact "
+         "first and expect the percentage to run somewhat high outside that group.</p>")
 
     st.header("What happens if they stay quiet?")
     days = sorted({0, 2, 5, 10, *range(15, 361, 15), 365, min(recency, 365)})

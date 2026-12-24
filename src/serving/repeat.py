@@ -21,7 +21,7 @@ import pandas as pd
 from src.features.snapshot import CATEGORICAL_FEATURES, NUMERIC_FEATURES
 
 MODEL_NAME = "rfm_logreg"
-MODEL_VERSION = "2.0.0-rfm-logreg"
+MODEL_VERSION = "2.1.0-rfm-logreg"
 SEGMENT_NAMES = ("top1pct", "top5pct", "top10pct", "rest")
 REST = {"segment": "rest", "lift": None, "precision": None}
 

@@ -202,6 +202,29 @@ class BatchRepeatResponse(BaseModel):
     segment_counts: dict[str, int]
 
 
+class RepeatOutcome(BaseModel):
+    """Hasil sebenarnya satu customer setelah jendela 90 hari lewat."""
+    customer_id:   str  = Field(..., min_length=1, description="Same ID used when scoring")
+    ordered_again: bool = Field(..., description="Ordered again within 90 days of the score")
+
+
+class RepeatOutcomesRequest(BaseModel):
+    outcomes: list[RepeatOutcome] = Field(..., min_length=1, max_length=1000)
+
+
+class RepeatOutcomesResponse(BaseModel):
+    received: int
+    matched:  int = Field(..., description="Outcomes attached to a score at least 90 days old")
+
+
+class RepeatMonitoringReport(BaseModel):
+    """Drift input (PSI) dan kalibrasi model v2."""
+    window_days:   int
+    model_version: str
+    drift:         dict[str, Any]
+    calibration:   dict[str, Any]
+
+
 class DriftStats(BaseModel):
     """
     Summary drift stats dari /monitoring/drift.

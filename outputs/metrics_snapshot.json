@@ -127,7 +127,7 @@
     "rfm_logreg": [
       {
         "segment": "top1pct",
-        "min_score": 0.023281,
+        "min_score": 0.021694,
         "precision": 0.036,
         "lift": 6.37,
         "cumulative_precision": 0.036,
@@ -135,7 +135,7 @@
       },
       {
         "segment": "top5pct",
-        "min_score": 0.010253,
+        "min_score": 0.009546,
         "precision": 0.0109,
         "lift": 1.92,
         "cumulative_precision": 0.0159,
@@ -143,7 +143,7 @@
       },
       {
         "segment": "top10pct",
-        "min_score": 0.008759,
+        "min_score": 0.008153,
         "precision": 0.0095,
         "lift": 1.68,
         "cumulative_precision": 0.0127,
@@ -182,5 +182,216 @@
     "log_frequency": 0.2291,
     "log_monetary": -0.0211,
     "log_tenure_days": -0.0589
+  },
+  "calibration": {
+    "method": "intercept shift to the latest labelled quarter",
+    "intercept_shift": -0.0722,
+    "before": {
+      "n": 77808,
+      "expected_repeats": 552.3,
+      "observed_repeats": 440,
+      "predicted_rate": 0.0071,
+      "observed_rate": 0.00565,
+      "predicted_over_observed": 1.255,
+      "z": -4.81,
+      "status": "alert"
+    },
+    "after": {
+      "n": 77808,
+      "expected_repeats": 514.2,
+      "observed_repeats": 440,
+      "predicted_rate": 0.00661,
+      "observed_rate": 0.00565,
+      "predicted_over_observed": 1.169,
+      "z": -3.29,
+      "status": "alert"
+    },
+    "by_segment": [
+      {
+        "segment": "top1pct",
+        "n": 778,
+        "expected_repeats": 28.2,
+        "observed_repeats": 28,
+        "predicted_rate": 0.03631,
+        "observed_rate": 0.03599,
+        "predicted_over_observed": 1.009,
+        "z": -0.05,
+        "status": "ok"
+      },
+      {
+        "segment": "top5pct",
+        "n": 3112,
+        "expected_repeats": 46.8,
+        "observed_repeats": 34,
+        "predicted_rate": 0.01505,
+        "observed_rate": 0.01093,
+        "predicted_over_observed": 1.377,
+        "z": -1.89,
+        "status": "ok"
+      },
+      {
+        "segment": "top10pct",
+        "n": 3891,
+        "expected_repeats": 33.9,
+        "observed_repeats": 37,
+        "predicted_rate": 0.00871,
+        "observed_rate": 0.00951,
+        "predicted_over_observed": 0.916,
+        "z": 0.54,
+        "status": "ok"
+      },
+      {
+        "segment": "rest",
+        "n": 70027,
+        "expected_repeats": 405.3,
+        "observed_repeats": 341,
+        "predicted_rate": 0.00579,
+        "observed_rate": 0.00487,
+        "predicted_over_observed": 1.189,
+        "z": -3.2,
+        "status": "alert"
+      }
+    ]
+  },
+  "monitoring": {
+    "reference": {
+      "recency_days": {
+        "edges": [
+          24.0,
+          48.0,
+          82.0,
+          98.0,
+          134.0,
+          175.0,
+          219.0,
+          269.0,
+          328.0
+        ],
+        "shares": [
+          0.099896,
+          0.096209,
+          0.103756,
+          0.098435,
+          0.098939,
+          0.101548,
+          0.101182,
+          0.098557,
+          0.100452,
+          0.101026
+        ]
+      },
+      "frequency": {
+        "edges": [
+          2.0,
+          3.0
+        ],
+        "shares": [
+          0.969849,
+          0.027856,
+          0.002295
+        ]
+      },
+      "monetary": {
+        "edges": [
+          39.919,
+          55.1,
+          69.527,
+          85.826,
+          106.38,
+          130.85,
+          161.3,
+          208.022,
+          317.191
+        ],
+        "shares": [
+          0.1,
+          0.099878,
+          0.100122,
+          0.1,
+          0.099757,
+          0.100226,
+          0.1,
+          0.100017,
+          0.1,
+          0.1
+        ]
+      },
+      "tenure_days": {
+        "edges": [
+          24.0,
+          49.0,
+          83.0,
+          100.0,
+          137.0,
+          178.0,
+          221.0,
+          272.0,
+          330.0
+        ],
+        "shares": [
+          0.098122,
+          0.098957,
+          0.101774,
+          0.100817,
+          0.099896,
+          0.100226,
+          0.098974,
+          0.100452,
+          0.100417,
+          0.100365
+        ]
+      },
+      "repeat_probability": {
+        "edges": [
+          0.005051,
+          0.005257,
+          0.005473,
+          0.00572,
+          0.006034,
+          0.006373,
+          0.006696,
+          0.007443,
+          0.008881
+        ],
+        "shares": [
+          0.100087,
+          0.09993,
+          0.09993,
+          0.099739,
+          0.100156,
+          0.100156,
+          0.1,
+          0.100087,
+          0.099913,
+          0.1
+        ]
+      }
+    },
+    "test_drift": {
+      "n": 77808,
+      "status": "warning",
+      "features": {
+        "recency_days": {
+          "psi": 0.1228,
+          "status": "warning"
+        },
+        "frequency": {
+          "psi": 0.0,
+          "status": "ok"
+        },
+        "monetary": {
+          "psi": 0.0004,
+          "status": "ok"
+        },
+        "tenure_days": {
+          "psi": 0.1224,
+          "status": "warning"
+        },
+        "repeat_probability": {
+          "psi": 0.0938,
+          "status": "ok"
+        }
+      }
+    }
   }
 }

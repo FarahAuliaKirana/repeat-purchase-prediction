@@ -88,15 +88,16 @@ def run_backtest(
     snapshots: dict[str, pd.DataFrame],
     folds: Sequence[dict],
     n_boot: int = 500,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
     Jalankan train_and_evaluate di setiap fold.
 
     Returns:
         fold_metrics : satu baris per (fold, model) — metrik ranking di test snapshot
         significance : satu baris per (fold, perbandingan) — paired bootstrap PR-AUC
+        calibration  : satu baris per fold — ketepatan peluang RFM LogReg dan drift input
     """
-    metric_rows, sig_rows = [], []
+    metric_rows, sig_rows, cal_rows = [], [], []
     for k, fold in enumerate(folds, start=1):
         train_df = pd.concat([snapshots[c] for c in fold["train"]], ignore_index=True)
         val_df = snapshots[fold["val"]]
@@ -104,6 +105,7 @@ def run_backtest(
         logger.info("Fold %d: train %s | val %s | test %s", k, fold["train"], fold["val"], fold["test"])
 
         _, metrics, _ = train_and_evaluate(train_df, val_df, test_df, n_boot=n_boot)
+        cal_rows.append(calibration_table(k, fold["test"], metrics))
 
         for model, m in metrics["test"].items():
             metric_rows.append({
@@ -126,7 +128,26 @@ def run_backtest(
                 **s,
                 "significant": s["ci_low"] > 0,
             })
-    return pd.DataFrame(metric_rows), pd.DataFrame(sig_rows)
+    return pd.DataFrame(metric_rows), pd.DataFrame(sig_rows), pd.DataFrame(cal_rows)
+
+
+def calibration_table(fold: int, test_snapshot: str, metrics: dict) -> dict:
+    """Satu baris ringkasan kalibrasi dan drift per fold."""
+    before, after = metrics["calibration"]["before"], metrics["calibration"]["after"]
+    return {
+        "fold": fold,
+        "test_snapshot": test_snapshot,
+        "predicted_rate_before": before["predicted_rate"],
+        "predicted_rate": after["predicted_rate"],
+        "observed_rate": after["observed_rate"],
+        "ratio_before": before["predicted_over_observed"],
+        "ratio": after["predicted_over_observed"],
+        "z": after["z"],
+        "calibration_status": after["status"],
+        "drift_status": metrics["monitoring"]["test_drift"]["status"],
+        "max_psi": max((f["psi"] for f in metrics["monitoring"]["test_drift"]["features"].values()),
+                       default=None),
+    }
 
 
 def summarize_backtest(fold_metrics: pd.DataFrame) -> pd.DataFrame:

@@ -11,6 +11,9 @@ models/*.joblib
 # Kecuali model v2 (4 KB): dibutuhkan dashboard di Streamlit Community Cloud
 !outputs/model_snapshot_rfm_logreg.pkl
 
+# Log skor v2 (berisi customer_id)
+monitoring/repeat_scores.db*
+
 # Jupyter checkpoints
 .ipynb_checkpoints/
 

@@ -31,6 +31,8 @@ from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardSc
 from xgboost import XGBClassifier
 
 from src.features.snapshot import CATEGORICAL_FEATURES, NUMERIC_FEATURES, TARGET
+from src.models.calibration import calibration_by_segment, calibration_check, recalibrate_logreg
+from src.monitoring.repeat import build_reference, drift_report
 
 logger = logging.getLogger(__name__)
 
@@ -228,7 +230,8 @@ def train_and_evaluate(
     """
     1. Pilih hyperparameter di validation.
     2. Fit ulang XGBoost & baseline di train + validation.
-    3. Evaluasi semua model di test snapshot (out-of-time).
+    3. Kalibrasi RFM LogReg ke tingkat repeat di validation (kuartal berlabel terakhir).
+    4. Evaluasi semua model di test snapshot (out-of-time), termasuk ketepatan peluangnya.
 
     Returns:
         models : {"xgboost": Pipeline, "rfm_logreg": Pipeline} (fit di train + val)
@@ -243,6 +246,9 @@ def train_and_evaluate(
 
     xgb = build_xgb_pipeline(**best_params).fit(X_dev, y_dev)
     rfm = build_rfm_logreg().fit(X_dev, y_dev)
+    uncalibrated = rfm.predict_proba(X_te)[:, 1]
+    X_va, y_va = _xy(val_df)
+    shift = recalibrate_logreg(rfm, X_va, y_va)
 
     rng = np.random.default_rng(42)
     scores = {
@@ -259,6 +265,11 @@ def train_and_evaluate(
         "xgboost_vs_rfm_logreg_pr_auc": bootstrap_diff(
             y_te, scores["xgboost"], scores["rfm_logreg"], n_boot=n_boot),
     }
+
+    def with_score(df: pd.DataFrame, proba: np.ndarray) -> pd.DataFrame:
+        return df[RFM_FEATURES].assign(repeat_probability=proba)
+
+    reference = build_reference(with_score(val_df, rfm.predict_proba(X_va)[:, 1]))
 
     metrics = {
         "design": {
@@ -281,6 +292,18 @@ def train_and_evaluate(
         "rfm_logreg_coefficients": {
             f"log_{f}": round(float(c), 4)
             for f, c in zip(RFM_FEATURES, rfm.named_steps["model"].coef_[0])
+        },
+        "calibration": {
+            "method": "intercept shift to the latest labelled quarter",
+            "intercept_shift": round(shift, 4),
+            "before": calibration_check(uncalibrated, y_te),
+            "after": calibration_check(scores["rfm_logreg"], y_te),
+            "by_segment": calibration_by_segment(scores["rfm_logreg"], y_te, TOP_FRACS),
+        },
+        # Acuan untuk /v2/monitoring, dan hasilnya seandainya test snapshot adalah data produksi
+        "monitoring": {
+            "reference": reference,
+            "test_drift": drift_report(with_score(test_df, scores["rfm_logreg"]), reference),
         },
     }
     for name, m in test_metrics.items():

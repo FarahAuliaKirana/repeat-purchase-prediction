@@ -6,10 +6,16 @@ Endpoints:
     GET  /health                   — cek status API, kedua model, dan threshold aktif
     POST /v2/repeat/score          — v2: peluang order lagi dalam 90 hari + segmen targeting
     POST /v2/repeat/score/batch    — v2: batch scoring (vectorized, max 1000)
+    GET  /v2/monitoring/report     — v2: drift input (PSI) dan kalibrasi peluang
+    POST /v2/monitoring/outcomes   — v2: laporkan siapa yang benar-benar order lagi
     POST /predict                  — v1 (legacy): prediksi churn satu customer
     POST /predict/batch            — v1 (legacy): prediksi churn banyak customer
     GET  /monitoring/drift         — statistik drift fitur v1 dalam rolling window
     GET  /monitoring/recent        — N prediksi v1 terakhir (untuk debugging)
+
+Changelog v2.1.0:
+- Peluang v2 dikalibrasi ke tingkat repeat kuartal berlabel terakhir (urutan tidak berubah).
+- Setiap skor v2 dicatat untuk dipantau: drift input dan ketepatan peluang.
 
 Changelog v2.0.0:
 - Tambah endpoint v2 yang memakai RFM Logistic Regression dari desain snapshot
@@ -50,12 +56,16 @@ from src.api.schemas import (
     ChurnResponse,
     DriftStats,
     HealthResponse,
+    RepeatMonitoringReport,
+    RepeatOutcomesRequest,
+    RepeatOutcomesResponse,
     RepeatRequest,
     RepeatResponse,
 )
 from src.models.evaluate import DEFAULT_THRESHOLD
 from src.models.train import load_model
 from src.monitoring.drift import DriftMonitor
+from src.monitoring.repeat import RepeatMonitor
 from src.serving import repeat as repeat_serving
 
 logger = logging.getLogger(__name__)
@@ -75,6 +85,7 @@ REPEAT_MODEL_PATH    = os.getenv("REPEAT_MODEL_PATH",    "outputs/model_snapshot
 REPEAT_METRICS_PATH  = os.getenv("REPEAT_METRICS_PATH",  "outputs/metrics_snapshot.json")
 REPEAT_MODEL_NAME    = os.getenv("REPEAT_MODEL_NAME",    repeat_serving.MODEL_NAME)
 REPEAT_MODEL_VERSION = os.getenv("REPEAT_MODEL_VERSION", repeat_serving.MODEL_VERSION)
+REPEAT_MONITOR_DB_PATH = os.getenv("REPEAT_MONITOR_DB_PATH", "monitoring/repeat_scores.db")
 
 # CORS: default aman (Streamlit local saja).
 # Untuk deploy ke Streamlit Cloud / HuggingFace Spaces:
@@ -121,11 +132,13 @@ _threshold    = DEFAULT_THRESHOLD
 _monitor: Optional[DriftMonitor] = None
 _repeat_model = None
 _repeat_segments: list[dict] = []   # batas skor segmen dari metrics_snapshot.json
+_repeat_monitor: Optional[RepeatMonitor] = None
+_repeat_reference: dict = {}        # distribusi acuan untuk PSI
 
 
 def _load_repeat_model() -> None:
     """Load model v2 + batas skor segmen. Non-fatal: endpoint v2 menjawab 503 jika gagal."""
-    global _repeat_model, _repeat_segments
+    global _repeat_model, _repeat_segments, _repeat_reference
     model_path = Path(REPEAT_MODEL_PATH)
     if model_path.exists():
         _repeat_model = load_model(model_path)
@@ -138,9 +151,11 @@ def _load_repeat_model() -> None:
     if metrics_path.exists():
         # Urut dari batas skor tertinggi (segmen tersempit) ke terendah
         _repeat_segments = repeat_serving.load_segments(metrics_path, REPEAT_MODEL_NAME)
+        with open(metrics_path) as f:
+            _repeat_reference = json.load(f).get("monitoring", {}).get("reference", {})
         logger.info("Repeat segments loaded: %s", [s["segment"] for s in _repeat_segments])
     else:
-        _repeat_segments = []
+        _repeat_segments, _repeat_reference = [], {}
         logger.warning("metrics_snapshot.json tidak ditemukan: %s — semua skor masuk segmen 'rest'",
                        metrics_path)
 
@@ -149,6 +164,7 @@ def _load_repeat_model() -> None:
 async def lifespan(app: FastAPI):
     """Load model, feature cols, threshold, dan init monitor saat startup."""
     global _model, _feature_cols, _threshold, _monitor, _repeat_model, _repeat_segments
+    global _repeat_monitor, _repeat_reference
 
     model_path = Path(MODEL_PATH)
     if model_path.exists():
@@ -183,6 +199,10 @@ async def lifespan(app: FastAPI):
     logger.info("DriftMonitor initialised at: %s", MONITOR_DB_PATH)
 
     _load_repeat_model()
+    try:
+        _repeat_monitor = RepeatMonitor(REPEAT_MONITOR_DB_PATH)
+    except Exception as exc:  # disk read-only tidak boleh menghentikan scoring
+        logger.warning("RepeatMonitor tidak aktif: %s", exc)
 
     yield
 
@@ -191,6 +211,7 @@ async def lifespan(app: FastAPI):
     _monitor = None
     _repeat_model = None
     _repeat_segments = []
+    _repeat_monitor, _repeat_reference = None, {}
     logger.info("Shutting down — resources released.")
 
 
@@ -278,6 +299,9 @@ def _predict_one(req: ChurnRequest) -> ChurnResponse:
     return result
 
 
+TRACK = Query(default=True, description="Store the score for monitoring. Use false for what-if scores.")
+
+
 # Logika scoring v2 ada di src/serving/repeat.py, dipakai bersama dengan dashboard.
 
 def _repeat_requests_to_dataframe(reqs: list[RepeatRequest]) -> pd.DataFrame:
@@ -288,10 +312,12 @@ def _assign_segment(score: float) -> dict:
     return dict(repeat_serving.assign_segment(score, _repeat_segments))
 
 
-def _score_repeat(reqs: list[RepeatRequest]) -> list[RepeatResponse]:
+def _score_repeat(reqs: list[RepeatRequest], track: bool = True) -> list[RepeatResponse]:
     rows = [r.model_dump() for r in reqs]
-    return [RepeatResponse(**d) for d in
-            repeat_serving.score_rows(_repeat_model, _repeat_segments, rows, REPEAT_MODEL_VERSION)]
+    scores = repeat_serving.score_rows(_repeat_model, _repeat_segments, rows, REPEAT_MODEL_VERSION)
+    if track and _repeat_monitor is not None:
+        _repeat_monitor.log(rows, scores)
+    return [RepeatResponse(**d) for d in scores]
 
 
 # ---------------------------------------------------------------------------
@@ -318,7 +344,7 @@ async def health():
 
 
 @app.post("/v2/repeat/score", response_model=RepeatResponse, tags=["v2 — Repeat purchase"])
-async def score_repeat(req: RepeatRequest):
+async def score_repeat(req: RepeatRequest, track: bool = TRACK):
     """
     Chance that a customer orders again within 90 days, plus a targeting segment.
 
@@ -330,7 +356,7 @@ async def score_repeat(req: RepeatRequest):
     if _repeat_model is None:
         raise HTTPException(status_code=503, detail="v2 model is not loaded. Check /health.")
     try:
-        return _score_repeat([req])[0]
+        return _score_repeat([req], track)[0]
     except Exception as e:
         logger.error("Repeat scoring error: %s", str(e), exc_info=True)
         raise HTTPException(status_code=500, detail="Scoring failed. Check server logs.")
@@ -338,7 +364,7 @@ async def score_repeat(req: RepeatRequest):
 
 @app.post("/v2/repeat/score/batch", response_model=BatchRepeatResponse,
           tags=["v2 — Repeat purchase"])
-async def score_repeat_batch(batch: BatchRepeatRequest, request: Request):
+async def score_repeat_batch(batch: BatchRepeatRequest, request: Request, track: bool = TRACK):
     """Batch repeat-purchase scoring (up to 1,000 customers, vectorized, rate limited per IP)."""
     if _repeat_model is None:
         raise HTTPException(status_code=503, detail="v2 model is not loaded. Check /health.")
@@ -353,7 +379,7 @@ async def score_repeat_batch(batch: BatchRepeatRequest, request: Request):
             ),
         )
     try:
-        preds = _score_repeat(batch.customers)
+        preds = _score_repeat(batch.customers, track)
     except Exception as e:
         logger.error("Repeat batch scoring error: %s", str(e), exc_info=True)
         raise HTTPException(status_code=500, detail="Batch scoring failed. Check server logs.")
@@ -362,6 +388,41 @@ async def score_repeat_batch(batch: BatchRepeatRequest, request: Request):
     for p in preds:
         counts[p.segment] += 1
     return BatchRepeatResponse(predictions=preds, total=len(preds), segment_counts=counts)
+
+
+@app.get("/v2/monitoring/report", response_model=RepeatMonitoringReport,
+         tags=["v2 — Monitoring"])
+async def repeat_monitoring_report(
+    window_days: int = Query(default=30, ge=1, le=365, description="Days of scores used for drift"),
+):
+    """
+    Is the v2 model still right? `drift` compares recent inputs with the reference quarter (PSI),
+    and `calibration` compares expected with actual repeat buyers once outcomes are reported.
+    """
+    if _repeat_monitor is None:
+        raise HTTPException(status_code=503, detail="v2 monitor is not available.")
+    try:
+        return _repeat_monitor.report(_repeat_reference, REPEAT_MODEL_VERSION, window_days)
+    except Exception as e:
+        logger.error("Repeat monitoring error: %s", str(e), exc_info=True)
+        raise HTTPException(status_code=500, detail="Monitoring report failed. Check server logs.")
+
+
+@app.post("/v2/monitoring/outcomes", response_model=RepeatOutcomesResponse,
+          tags=["v2 — Monitoring"])
+async def repeat_outcomes(body: RepeatOutcomesRequest):
+    """
+    Report who really ordered again. Each outcome is attached to the customer's latest score that
+    is at least 90 days old, because "not yet" is not the same as "no" before that.
+    """
+    if _repeat_monitor is None:
+        raise HTTPException(status_code=503, detail="v2 monitor is not available.")
+    try:
+        matched = _repeat_monitor.record_outcomes({o.customer_id: o.ordered_again for o in body.outcomes})
+    except Exception as e:
+        logger.error("Repeat outcomes error: %s", str(e), exc_info=True)
+        raise HTTPException(status_code=500, detail="Saving outcomes failed. Check server logs.")
+    return RepeatOutcomesResponse(received=len(body.outcomes), matched=matched)
 
 
 @app.post("/predict", response_model=ChurnResponse, tags=["v1 — Churn (legacy)"], deprecated=True)
