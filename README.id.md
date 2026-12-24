@@ -1,6 +1,6 @@
-# Customer Churn & Repeat-Purchase Prediction — Olist Brazilian E-Commerce
+# Repeat-Purchase Prediction — Olist Brazilian E-Commerce
 
-🇬🇧 English version (ringkasan eksekutif): [README.md](README.md) · **Demo langsung: [churn-prediction-demo-2026.streamlit.app](https://churn-prediction-demo-2026.streamlit.app/)**
+🇬🇧 English version (ringkasan eksekutif): [README.md](README.md) · **Demo langsung: [repeat-purchase-prediction.streamlit.app](https://repeat-purchase-prediction.streamlit.app/)**
 
 Prediksi customer churn dan repeat purchase menggunakan dataset e-commerce publik Olist (Brazil) dengan pendekatan end-to-end: dari raw data hingga REST API, interpretabilitas berbasis SHAP, validasi out-of-time, dan desain eksperimen di R. Dokumen ini adalah versi lengkap berbahasa Indonesia.
 
@@ -104,7 +104,7 @@ Notebook NB01–NB06 sudah dijalankan ulang dengan semua perbaikan. Angka di NB0
 ## Struktur Proyek
 
 ```
-olist-churn-prediction/
+repeat-purchase-prediction/
 │
 ├── notebooks
 |   ├── 📓 01_data_loading.ipynb          # Load, merge 7 tabel, validasi
@@ -270,10 +270,10 @@ Urutan eksekusi:
 
 ```bash
 # Build image
-docker build -t olist-churn-api .
+docker build -t olist-repeat-purchase-api .
 
 # Run container
-docker run -p 8000:8000 olist-churn-api
+docker run -p 8000:8000 olist-repeat-purchase-api
 ```
 
 API tersedia di `http://localhost:8000/docs`.
@@ -283,7 +283,7 @@ API tersedia di `http://localhost:8000/docs`.
 Dockerfile mengasumsikan `outputs/model_xgb.pkl` dan `outputs/feature_cols.json` sudah ada (hasil `train_pipeline.py`). Jalankan training pipeline terlebih dahulu sebelum build image, atau mount folder `outputs/` sebagai volume:
 
 ```bash
-docker run -p 8000:8000 -v $(pwd)/outputs:/app/outputs olist-churn-api
+docker run -p 8000:8000 -v $(pwd)/outputs:/app/outputs olist-repeat-purchase-api
 ```
 
 ---
@@ -457,4 +457,4 @@ Skenario ukuran dampak (gross, 1 order tambahan per customer yang kembali, rata-
 
 ---
 
-*Farah Aulia Kirana — Churn Prediction Portfolio Project · dikerjakan 2026*
+*Farah Aulia Kirana — Repeat-Purchase Prediction Portfolio Project · dikerjakan 2026*

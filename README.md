@@ -1,7 +1,7 @@
 # Repeat-Purchase Prediction & Experiment Design — Olist E-Commerce
 
 [![CI](https://github.com/FarahAuliaKirana/repeat-purchase-prediction/actions/workflows/ci.yml/badge.svg)](https://github.com/FarahAuliaKirana/repeat-purchase-prediction/actions/workflows/ci.yml)
-**[Live demo](https://churn-prediction-demo-2026.streamlit.app/)**
+**[Live demo](https://repeat-purchase-prediction.streamlit.app/)**
 · Python · R · scikit-learn · XGBoost · SHAP · FastAPI · Streamlit · Docker · GitHub Actions
 
 🇮🇩 Versi Bahasa Indonesia (lebih detail): [README.id.md](README.id.md)
@@ -23,7 +23,7 @@ An end-to-end customer analytics project on the public Olist Brazilian e-commerc
 
 ## Dashboard
 
-A Streamlit dashboard presents the findings and turns the model into a campaign tool. **Try it live: [churn-prediction-demo-2026.streamlit.app](https://churn-prediction-demo-2026.streamlit.app/)** (it may take a minute to wake up). It scores through the API when one is running, and otherwise loads the same model in the app through `src/serving/repeat.py`, the module the API also uses, so both give identical results.
+A Streamlit dashboard presents the findings and turns the model into a campaign tool. **Try it live: [repeat-purchase-prediction.streamlit.app](https://repeat-purchase-prediction.streamlit.app/)** (it may take a minute to wake up). It scores through the API when one is running, and otherwise loads the same model in the app through `src/serving/repeat.py`, the module the API also uses, so both give identical results.
 
 **Findings**: what the model found, how it did on customers it had never seen, and what to do about it. One square is one customer.
 

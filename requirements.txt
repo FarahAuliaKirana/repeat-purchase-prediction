@@ -1,5 +1,5 @@
 # ============================================================
-# Requirements — Churn Prediction · Olist Brazilian E-Commerce
+# Requirements — Repeat-Purchase Prediction · Olist Brazilian E-Commerce
 # ============================================================
 # Python 3.9+  |  pip install -r requirements.txt
 
